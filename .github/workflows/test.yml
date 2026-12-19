@@ -3,6 +3,10 @@ on:
   push:
     branches: [ main ]
   workflow_dispatch:
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -10,12 +14,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Decrypt APK
+      - name: Decrypt APKs
         env:
           APK_PASS: ${{ secrets.APK_PASS }}
         run: |
           openssl enc -d -aes-256-cbc -pbkdf2 -in apk.enc -out apk-extractor.apk -pass pass:"$APK_PASS"
-          ls -l apk-extractor.apk
+          openssl enc -d -aes-256-cbc -pbkdf2 -in ds.enc -out dualspace.apk -pass pass:"$APK_PASS"
+          ls -l apk-extractor.apk dualspace.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -32,45 +37,48 @@ jobs:
           script: |
             mkdir -p artifacts
             adb install -r apk-extractor.apk
+            adb install -r dualspace.apk || adb install -r -d dualspace.apk
             adb shell appops set com.instinct.apkextract MANAGE_EXTERNAL_STORAGE allow
-            echo "=== plant a folder where DualSpace keeps public files ===" | tee artifacts/probe.txt
-            adb shell mkdir -p /sdcard/Android/data/com.ludashi.dualspace/files/clone1
-            adb push apk-extractor.apk /sdcard/Android/data/com.ludashi.dualspace/files/clone1/base.apk
-            adb shell ls -la /sdcard/Android/data/com.ludashi.dualspace/files/clone1 | tee -a artifacts/probe.txt
-            echo "=== real dualspace private dir (not installed) ===" | tee -a artifacts/probe.txt
-            adb shell ls -la /data/data/com.ludashi.dualspace 2>&1 | tee -a artifacts/probe.txt
+            echo "=== packages ===" | tee artifacts/probe.txt
+            adb shell pm list packages | grep -i ludashi | tee -a artifacts/probe.txt
+            adb shell monkey -p com.ludashi.dualspaceprvx -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+            sleep 15
+            adb exec-out screencap -p > artifacts/ds-01-launch.png
+            adb shell uiautomator dump /sdcard/ds1.xml
+            adb shell cat /sdcard/ds1.xml > artifacts/ds1.xml
+            echo "=== dualspace external dirs after launch ===" | tee -a artifacts/probe.txt
+            adb shell ls -laR /sdcard/Android/data/com.ludashi.dualspaceprvx 2>&1 | head -60 | tee -a artifacts/probe.txt
+            echo "=== private dir (should be denied) ===" | tee -a artifacts/probe.txt
+            adb shell ls -la /data/data/com.ludashi.dualspaceprvx 2>&1 | tee -a artifacts/probe.txt
+            echo "=== try tapping add button ===" | tee -a artifacts/probe.txt
+            B=$(grep -o '\(text\|content-desc\)="[^"]*\(+\|Add\|إضافة\)[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' artifacts/ds1.xml | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
+            echo "addbounds=$B" | tee -a artifacts/probe.txt
+            if [ -n "$B" ]; then
+              X1=$(echo $B | cut -d' ' -f1); Y1=$(echo $B | cut -d' ' -f2); X2=$(echo $B | cut -d' ' -f3); Y2=$(echo $B | cut -d' ' -f4)
+              adb shell input tap $(( (X1+X2)/2 )) $(( (Y1+Y2)/2 ))
+              sleep 8
+              adb exec-out screencap -p > artifacts/ds-02-add.png
+              adb shell uiautomator dump /sdcard/ds2.xml
+              adb shell cat /sdcard/ds2.xml > artifacts/ds2.xml
+            fi
+            adb shell am force-stop com.ludashi.dualspaceprvx
             adb shell am start -n com.instinct.apkextract/.MainActivity
             sleep 8
             adb exec-out screencap -p > artifacts/01-main.png
             adb shell uiautomator dump /sdcard/ui.xml
             adb shell cat /sdcard/ui.xml > ui.xml
             wc -c ui.xml | tee -a artifacts/probe.txt
-            B=$(grep -o 'text="[^"]*DualSpace[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' ui.xml | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
-            echo "bounds=$B" | tee -a artifacts/probe.txt
-            X1=$(echo $B | cut -d' ' -f1)
-            Y1=$(echo $B | cut -d' ' -f2)
-            X2=$(echo $B | cut -d' ' -f3)
-            Y2=$(echo $B | cut -d' ' -f4)
-            X=$(( (X1+X2)/2 ))
-            Y=$(( (Y1+Y2)/2 ))
-            echo "tap $X $Y" | tee -a artifacts/probe.txt
-            adb shell input tap $X $Y
-            sleep 6
-            adb exec-out screencap -p > artifacts/02-clones-list.png
-            adb shell uiautomator dump /sdcard/ui2.xml
-            adb shell cat /sdcard/ui2.xml > artifacts/ui2.xml
-            grep -o 'text="[^"]*"' artifacts/ui2.xml | head -20 | tee -a artifacts/probe.txt
-            B2=$(grep -o 'text="[^"]*com.instinct[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' artifacts/ui2.xml | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
-            echo "rowbounds=$B2" | tee -a artifacts/probe.txt
-            R1=$(echo $B2 | cut -d' ' -f1)
-            R2=$(echo $B2 | cut -d' ' -f2)
-            R3=$(echo $B2 | cut -d' ' -f3)
-            R4=$(echo $B2 | cut -d' ' -f4)
-            RX=$(( (R1+R3)/2 ))
-            RY=$(( (R2+R4)/2 ))
-            adb shell input tap $RX $RY
-            sleep 10
-            adb exec-out screencap -p > artifacts/03-exported.png
+            B3=$(grep -o 'text="[^"]*DualSpace[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' ui.xml | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
+            echo "clonesbounds=$B3" | tee -a artifacts/probe.txt
+            if [ -n "$B3" ]; then
+              C1=$(echo $B3 | cut -d' ' -f1); C2=$(echo $B3 | cut -d' ' -f2); C3=$(echo $B3 | cut -d' ' -f3); C4=$(echo $B3 | cut -d' ' -f4)
+              adb shell input tap $(( (C1+C3)/2 )) $(( (C2+C4)/2 ))
+              sleep 8
+              adb exec-out screencap -p > artifacts/02-clones-list.png
+              adb shell uiautomator dump /sdcard/ui2.xml
+              adb shell cat /sdcard/ui2.xml > artifacts/ui2.xml
+              grep -o 'text="[^"]*"' artifacts/ui2.xml | head -25 | tee -a artifacts/probe.txt
+            fi
             adb shell ls -la /sdcard/Download | tee -a artifacts/probe.txt
             adb shell logcat -d -s AndroidRuntime:E > artifacts/logcat.txt || true
       - name: Upload artifacts
