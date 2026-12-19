@@ -1,0 +1,68 @@
+name: android-test
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Decrypt APK
+        env:
+          APK_PASS: ${{ secrets.APK_PASS }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -in apk.enc -out apk-extractor.apk -pass pass:"$APK_PASS"
+          ls -l apk-extractor.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Run emulator test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 33
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          script: |
+            mkdir -p artifacts
+            adb install -r apk-extractor.apk
+            adb shell appops set com.instinct.apkextract MANAGE_EXTERNAL_STORAGE allow
+            adb shell am start -n com.instinct.apkextract/.MainActivity
+            sleep 8
+            adb exec-out screencap -p > artifacts/01-main.png
+            adb shell wm size > artifacts/screen-size.txt
+            sh tap.sh "تطبيقات DualSpace" || echo "CLONES_BUTTON_NOT_FOUND"
+            sleep 5
+            adb exec-out screencap -p > artifacts/02-clones.png
+            adb shell uiautomator dump /sdcard/ui2.xml >/dev/null 2>&1
+            adb shell cat /sdcard/ui2.xml > artifacts/ui2.xml || true
+            echo "--- readable check from the app uid ---" > artifacts/readable.txt
+            adb shell run-as com.instinct.apkextract ls -la /sdcard/Android/data/ >> artifacts/readable.txt 2>&1 || true
+            echo "--- dualspace private dir as app uid ---" >> artifacts/readable.txt
+            adb shell run-as com.instinct.apkextract ls -la /data/data/com.ludashi.dualspace >> artifacts/readable.txt 2>&1 || true
+            echo "--- app private dirs visible to shell ---" >> artifacts/readable.txt
+            adb shell ls -ld /data/data/com.ludashi.dualspace >> artifacts/readable.txt 2>&1 || true
+            echo "--- external storage top level ---" >> artifacts/readable.txt
+            adb shell run-as com.instinct.apkextract ls -la /sdcard/ >> artifacts/readable.txt 2>&1 || true
+            adb shell logcat -d -s AndroidRuntime:E > artifacts/logcat.txt || true
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-artifacts
+          path: artifacts
+      - name: Commit artifacts
+        if: always()
+        run: |
+          mkdir -p artifacts
+          git config user.email "test@example.com"
+          git config user.name "test"
+          git add -A artifacts || true
+          git commit -m "artifacts" || true
+          git push || true
