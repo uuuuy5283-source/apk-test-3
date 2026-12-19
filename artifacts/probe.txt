@@ -1,0 +1,10 @@
+=== plant a folder where DualSpace keeps public files ===
+total 68
+drwxrws--- 2 shell ext_data_rw  4096 2026-12-19 09:02 .
+drwxrws--- 3 shell ext_data_rw  4096 2026-12-19 09:02 ..
+-rw-r--r-- 1 shell ext_data_rw 46137 2026-12-19 09:00 base.apk
+=== real dualspace private dir (not installed) ===
+ls: /data/data/com.ludashi.dualspace: No such file or directory
+7424 ui.xml
+bounds=
+tap  
