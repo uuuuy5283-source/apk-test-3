@@ -1,0 +1,8 @@
+--- readable check from the app uid ---
+run-as: package not debuggable: com.instinct.apkextract
+--- dualspace private dir as app uid ---
+run-as: package not debuggable: com.instinct.apkextract
+--- app private dirs visible to shell ---
+ls: /data/data/com.ludashi.dualspace: No such file or directory
+--- external storage top level ---
+run-as: package not debuggable: com.instinct.apkextract
