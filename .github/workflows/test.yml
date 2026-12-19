@@ -33,23 +33,45 @@ jobs:
             mkdir -p artifacts
             adb install -r apk-extractor.apk
             adb shell appops set com.instinct.apkextract MANAGE_EXTERNAL_STORAGE allow
+            echo "=== plant a folder where DualSpace keeps public files ===" | tee artifacts/probe.txt
+            adb shell mkdir -p /sdcard/Android/data/com.ludashi.dualspace/files/clone1
+            adb push apk-extractor.apk /sdcard/Android/data/com.ludashi.dualspace/files/clone1/base.apk
+            adb shell ls -la /sdcard/Android/data/com.ludashi.dualspace/files/clone1 | tee -a artifacts/probe.txt
+            echo "=== real dualspace private dir (not installed) ===" | tee -a artifacts/probe.txt
+            adb shell ls -la /data/data/com.ludashi.dualspace 2>&1 | tee -a artifacts/probe.txt
             adb shell am start -n com.instinct.apkextract/.MainActivity
             sleep 8
             adb exec-out screencap -p > artifacts/01-main.png
-            adb shell wm size > artifacts/screen-size.txt
-            sh tap.sh "تطبيقات DualSpace" || echo "CLONES_BUTTON_NOT_FOUND"
-            sleep 5
-            adb exec-out screencap -p > artifacts/02-clones.png
-            adb shell uiautomator dump /sdcard/ui2.xml >/dev/null 2>&1
-            adb shell cat /sdcard/ui2.xml > artifacts/ui2.xml || true
-            echo "--- readable check from the app uid ---" > artifacts/readable.txt
-            adb shell run-as com.instinct.apkextract ls -la /sdcard/Android/data/ >> artifacts/readable.txt 2>&1 || true
-            echo "--- dualspace private dir as app uid ---" >> artifacts/readable.txt
-            adb shell run-as com.instinct.apkextract ls -la /data/data/com.ludashi.dualspace >> artifacts/readable.txt 2>&1 || true
-            echo "--- app private dirs visible to shell ---" >> artifacts/readable.txt
-            adb shell ls -ld /data/data/com.ludashi.dualspace >> artifacts/readable.txt 2>&1 || true
-            echo "--- external storage top level ---" >> artifacts/readable.txt
-            adb shell run-as com.instinct.apkextract ls -la /sdcard/ >> artifacts/readable.txt 2>&1 || true
+            adb shell uiautomator dump /sdcard/ui.xml
+            adb shell cat /sdcard/ui.xml > ui.xml
+            wc -c ui.xml | tee -a artifacts/probe.txt
+            B=$(grep -o 'text="[^"]*DualSpace[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' ui.xml | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
+            echo "bounds=$B" | tee -a artifacts/probe.txt
+            X1=$(echo $B | cut -d' ' -f1)
+            Y1=$(echo $B | cut -d' ' -f2)
+            X2=$(echo $B | cut -d' ' -f3)
+            Y2=$(echo $B | cut -d' ' -f4)
+            X=$(( (X1+X2)/2 ))
+            Y=$(( (Y1+Y2)/2 ))
+            echo "tap $X $Y" | tee -a artifacts/probe.txt
+            adb shell input tap $X $Y
+            sleep 6
+            adb exec-out screencap -p > artifacts/02-clones-list.png
+            adb shell uiautomator dump /sdcard/ui2.xml
+            adb shell cat /sdcard/ui2.xml > artifacts/ui2.xml
+            grep -o 'text="[^"]*"' artifacts/ui2.xml | head -20 | tee -a artifacts/probe.txt
+            B2=$(grep -o 'text="[^"]*com.instinct[^"]*"[^>]*bounds="\[[0-9]*,[0-9]*\]\[[0-9]*,[0-9]*\]"' artifacts/ui2.xml | head -1 | sed 's/.*bounds="\[\([0-9]*\),\([0-9]*\)\]\[\([0-9]*\),\([0-9]*\)\]".*/\1 \2 \3 \4/')
+            echo "rowbounds=$B2" | tee -a artifacts/probe.txt
+            R1=$(echo $B2 | cut -d' ' -f1)
+            R2=$(echo $B2 | cut -d' ' -f2)
+            R3=$(echo $B2 | cut -d' ' -f3)
+            R4=$(echo $B2 | cut -d' ' -f4)
+            RX=$(( (R1+R3)/2 ))
+            RY=$(( (R2+R4)/2 ))
+            adb shell input tap $RX $RY
+            sleep 10
+            adb exec-out screencap -p > artifacts/03-exported.png
+            adb shell ls -la /sdcard/Download | tee -a artifacts/probe.txt
             adb shell logcat -d -s AndroidRuntime:E > artifacts/logcat.txt || true
       - name: Upload artifacts
         if: always()
